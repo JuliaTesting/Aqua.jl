@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The minimum supported julia version is increased to 1.6. ([#328])
 - Make `test_piracy` check modules recursively for type piracy. This may result in failures for downstream users. ([#377])
 
+### Fixed
+
+- `test_persistent_tasks` now precompiles only its probe package so an unrelated
+  extension cannot keep the check running after the probe has loaded.
+
 ## Version [v0.8.19] - 2026-11-12
 
 ### Fixed

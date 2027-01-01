@@ -4,8 +4,8 @@ include("preamble.jl")
 using Base: PkgId, UUID
 using Pkg: TOML
 
-function getid(name)
-    path = joinpath(@__DIR__, "pkgs", "PersistentTasks", name)
+function getid(name, root = joinpath(@__DIR__, "pkgs", "PersistentTasks"))
+    path = joinpath(root, name)
     if path ∉ LOAD_PATH
         pushfirst!(LOAD_PATH, path)
     end
@@ -112,6 +112,59 @@ end
         @test !Aqua.has_persistent_tasks(id)
     end
     filter!(str -> !occursin("PersistentTasks", str), LOAD_PATH)
+end
+
+@testset "only precompile requested extensions (reachable = $reachable)" for reachable in
+                                                                             (false, true)
+    if Base.VERSION >= v"1.10-"
+        getid("TransientTask")
+        weakdep_uuid = string(getid("WeakDep").uuid)
+        mktempdir(; prefix = "Aqua PersistentTasks ") do dir
+            # Use a fresh source path so a cached extension cannot hide compilation.
+            cp(
+                joinpath(@__DIR__, "pkgs", "PersistentTasks", "WithWeakDep"),
+                joinpath(dir, "WithWeakDep"),
+            )
+            if reachable
+                # Make the trigger reachable through a dependency that never imports it.
+                transient = cp(
+                    joinpath(@__DIR__, "pkgs", "PersistentTasks", "TransientTask"),
+                    joinpath(dir, "TransientTask"),
+                )
+                open(joinpath(transient, "Project.toml"), "a") do io
+                    println(io, "\n[deps]\nWeakDep = ", repr(weakdep_uuid))
+                end
+                getid("TransientTask", dir)
+            end
+            id = getid("WithWeakDep", dir)
+            marker = joinpath(dir, "extension-loaded")
+            withenv("AQUA_TEST_EXTENSION_MARKER" => marker) do
+                @test !Aqua.has_persistent_tasks(id)
+                @test !isfile(marker)
+                @test !Aqua.has_persistent_tasks(
+                    id,
+                    expr = quote
+                        @assert @ccall(jl_generating_output()::Cint) == 1
+                        Base.require(Base.PkgId(Base.UUID($weakdep_uuid), "WeakDep"))
+                        extension = Base.get_extension(WithWeakDep, :WithWeakDepExt)
+                        @assert extension !== nothing
+                    end,
+                )
+            end
+        end
+    end
+    filter!(str -> !occursin("PersistentTasks", str), LOAD_PATH)
+end
+
+@testset "cold initializers under restricted cache creation" begin
+    if Base.VERSION >= v"1.10-"
+        mode = Base.VERSION >= v"1.11-" ? "existing" : "no"
+        project = dirname(Base.active_project())
+        script = joinpath(@__DIR__, "cold_persistent_tasks.jl")
+        cmd = `$(Base.julia_cmd()) --startup-file=no --compiled-modules=$mode --project=$project $script`
+        load_path = Sys.iswindows() ? "@;@stdlib" : "@:@stdlib"
+        @test success(pipeline(addenv(cmd, "JULIA_LOAD_PATH" => load_path); stdout, stderr))
+    end
 end
 
 @testset "manifest_entries checks the package identity" begin
