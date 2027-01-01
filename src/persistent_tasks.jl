@@ -212,7 +212,13 @@ end
         code = """touch("$(escape_string(statusfile))")"""
         `$(Base.julia_cmd()) -e $code`
     else
-        `$(Base.julia_cmd()) --project=$wrapperdir -e 'push!(LOAD_PATH, "@stdlib"); using Pkg; Pkg.precompile()'`
+        # Compile the wrapper alone so unrelated extensions cannot delay its exit.
+        code = """
+        push!(LOAD_PATH, "@stdlib")
+        result = Base.compilecache(Base.PkgId(Base.UUID(ARGS[1]), ARGS[2]))
+        result isa Exception && throw(result)
+        """
+        `$(Base.julia_cmd()) --project=$wrapperdir -e $code $(wrapper_project["uuid"]) $wrappername`
     end
 
     # Capture the subprocess's stderr so a genuine precompilation error can be
