@@ -218,7 +218,8 @@ end
         result = Base.compilecache(Base.PkgId(Base.UUID(ARGS[1]), ARGS[2]))
         result isa Exception && throw(result)
         """
-        `$(Base.julia_cmd()) --project=$wrapperdir -e $code $(wrapper_project["uuid"]) $wrappername`
+        # A cold dependency needs a cache for its __init__ to run in the probe.
+        `$(Base.julia_cmd()) --compiled-modules=yes --project=$wrapperdir -e $code $(wrapper_project["uuid"]) $wrappername`
     end
 
     # Capture the subprocess's stderr so a genuine precompilation error can be

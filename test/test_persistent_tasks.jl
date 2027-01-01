@@ -114,7 +114,8 @@ end
     filter!(str -> !occursin("PersistentTasks", str), LOAD_PATH)
 end
 
-@testset "only precompile requested extensions" begin
+@testset "only precompile requested extensions (reachable = $reachable)" for reachable in
+                                                                             (false, true)
     if Base.VERSION >= v"1.10-"
         getid("TransientTask")
         weakdep_uuid = string(getid("WeakDep").uuid)
@@ -124,6 +125,17 @@ end
                 joinpath(@__DIR__, "pkgs", "PersistentTasks", "WithWeakDep"),
                 joinpath(dir, "WithWeakDep"),
             )
+            if reachable
+                # Make the trigger reachable through a dependency that never imports it.
+                transient = cp(
+                    joinpath(@__DIR__, "pkgs", "PersistentTasks", "TransientTask"),
+                    joinpath(dir, "TransientTask"),
+                )
+                open(joinpath(transient, "Project.toml"), "a") do io
+                    println(io, "\n[deps]\nWeakDep = ", repr(weakdep_uuid))
+                end
+                getid("TransientTask", dir)
+            end
             id = getid("WithWeakDep", dir)
             marker = joinpath(dir, "extension-loaded")
             withenv("AQUA_TEST_EXTENSION_MARKER" => marker) do
@@ -142,6 +154,17 @@ end
         end
     end
     filter!(str -> !occursin("PersistentTasks", str), LOAD_PATH)
+end
+
+@testset "cold initializers under restricted cache creation" begin
+    if Base.VERSION >= v"1.10-"
+        mode = Base.VERSION >= v"1.11-" ? "existing" : "no"
+        project = dirname(Base.active_project())
+        script = joinpath(@__DIR__, "cold_persistent_tasks.jl")
+        cmd = `$(Base.julia_cmd()) --startup-file=no --compiled-modules=$mode --project=$project $script`
+        load_path = Sys.iswindows() ? "@;@stdlib" : "@:@stdlib"
+        @test success(pipeline(addenv(cmd, "JULIA_LOAD_PATH" => load_path); stdout, stderr))
+    end
 end
 
 @testset "manifest_entries checks the package identity" begin
